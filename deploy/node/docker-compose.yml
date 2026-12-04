@@ -1,0 +1,16 @@
+# SmartDNS node. Host networking is required: the node identifies clients by
+# their real source address and must not add a NAT hop to every DNS packet.
+services:
+  node:
+    image: smartdns/node:latest
+    build:
+      context: ../..
+      dockerfile: docker/node.Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./data:/var/lib/smartdns-node
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+      # Optional: answer for proxied names with this address until the panel sets one.
+      # SMARTDNS_PUBLIC_IPV4: 203.0.113.10
