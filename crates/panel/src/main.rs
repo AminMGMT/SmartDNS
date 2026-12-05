@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::Notify;
+use axum::extract::{Path, State};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -60,6 +61,22 @@ struct ServeArgs {
     sudo_username: Option<String>,
     #[arg(long, env = "SUDO_PASSWORD")]
     sudo_password: Option<String>,
+    /// Built web UI (index.html + assets).
+    #[arg(
+        long,
+        env = "PANEL_WEB_DIR",
+        default_value = "/usr/share/smartdns-panel/web"
+    )]
+    web_dir: std::path::PathBuf,
+}
+
+/// Reads `device=` from a query string.
+fn serde_urlencoded_device(q: &str) -> Option<routes::sub::ClientQuery> {
+    axum::extract::Query::<routes::sub::ClientQuery>::try_from_uri(
+        &format!("/?{q}").parse().ok()?,
+    )
+    .ok()
+    .map(|axum::extract::Query(q)| q)
 }
 
 #[derive(Clone)]
@@ -68,6 +85,8 @@ pub struct AppState {
     pub jwt: Arc<auth::JwtKeys>,
     pub public_url: String,
     pub trust_proxy: bool,
+    pub control: sync::Control,
+    pub started: std::time::Instant,
     sync_now: Arc<Notify>,
 }
 
@@ -172,15 +191,59 @@ async fn serve(db: PgPool, a: ServeArgs) -> anyhow::Result<()> {
         db: db.clone(),
         public_url: a.public_url.trim_end_matches('/').to_string(),
         trust_proxy: a.trust_proxy,
+        control: sync::Control::default(),
+        started: std::time::Instant::now(),
         sync_now: Arc::new(Notify::new()),
     };
     tokio::spawn(sync::run(
         db,
         state.sync_now.clone(),
         Duration::from_secs(a.sync_interval_secs.max(2)),
+        state.control.clone(),
     ));
 
+    let index = a.web_dir.join("index.html");
+    if !index.exists() {
+        tracing::warn!(
+            "no web UI at {} (set PANEL_WEB_DIR); serving the API only",
+            a.web_dir.display()
+        );
+    }
+    // Unknown /api paths answer JSON 404; every other path is the single-page app.
+    let spa = tower_http::services::ServeDir::new(&a.web_dir)
+        .fallback(tower_http::services::ServeFile::new(index));
+    // A subscription link opens the portal in a browser and returns the
+    // app subscription to apps (Accept: application/json or ?format=json).
+    let sub_page = spa.clone();
+    let sub_link = move |State(st): State<AppState>,
+                         Path(token): Path<String>,
+                         req: axum::extract::Request| {
+        let page = sub_page.clone();
+        async move {
+            use axum::response::IntoResponse;
+            use tower::ServiceExt;
+            if routes::sub::wants_json(req.headers(), req.uri().query()) {
+                let q = req
+                    .uri()
+                    .query()
+                    .and_then(serde_urlencoded_device)
+                    .unwrap_or_default();
+                routes::sub::client_response(&st, &token, &q).await
+            } else {
+                match page.oneshot(req).await {
+                    Ok(r) => r.into_response(),
+                    Err(e) => match e {},
+                }
+            }
+        }
+    };
     let app = routes::router()
+        .route("/sub/{token}", axum::routing::get(sub_link))
+        .route(
+            "/api/{*rest}",
+            axum::routing::any(|| async { error::ApiError::NotFound }),
+        )
+        .fallback_service(spa)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);

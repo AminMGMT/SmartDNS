@@ -6,6 +6,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
+pub mod sys;
+pub use sys::SystemInfo;
+
 /// Default port of the node API.
 pub const DEFAULT_NODE_API_PORT: u16 = 62051;
 
@@ -74,6 +77,10 @@ pub struct NodeConfig {
     pub profiles: Vec<Profile>,
     #[serde(default)]
     pub users: Vec<NodeUser>,
+    /// Hostname this node serves DNS over HTTPS and TLS for; device tokens are
+    /// its first label (DoT) or the path (DoH). Set per node by the panel.
+    #[serde(default)]
+    pub dns_domain: Option<String>,
 }
 
 impl Default for NodeConfig {
@@ -88,6 +95,7 @@ impl Default for NodeConfig {
             block_mode: BlockMode::ZeroIp,
             profiles: Vec::new(),
             users: Vec::new(),
+            dns_domain: None,
         }
     }
 }
@@ -108,7 +116,7 @@ pub struct UsageReport {
 }
 
 /// `GET /v1/status`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NodeStatus {
     pub node_version: String,
     pub epoch: String,
@@ -120,6 +128,19 @@ pub struct NodeStatus {
     pub cache_hits: u64,
     pub relay_active: u64,
     pub relay_total: u64,
+    /// Machine figures; missing from older nodes and on systems without /proc.
+    #[serde(default)]
+    pub system: Option<SystemInfo>,
+}
+
+/// One line of the node's recent log, `GET /v1/logs?after=<seq>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    pub seq: u64,
+    /// Unix milliseconds.
+    pub at: i64,
+    pub level: String,
+    pub message: String,
 }
 
 /// `PUT /v1/config` response.

@@ -85,18 +85,30 @@ async fn tcp_conn(ctx: &Ctx, mut s: TcpStream, src: IpAddr) -> anyhow::Result<()
     }
 }
 
+/// How a client is recognised: by its address (plain DNS), or by a device
+/// token (DNS over HTTPS / TLS).
+#[derive(Clone, Copy)]
+pub enum Who<'a> {
+    Ip(IpAddr),
+    Token(&'a str),
+}
+
 /// Handles one query in wire format. `None` means drop it silently.
 pub async fn handle(ctx: &Ctx, src: IpAddr, wire: &[u8], udp: bool) -> Option<Vec<u8>> {
+    handle_as(ctx, Who::Ip(src), wire, udp).await
+}
+
+pub async fn handle_as(ctx: &Ctx, who: Who<'_>, wire: &[u8], udp: bool) -> Option<Vec<u8>> {
     let req = Message::from_vec(wire).ok()?;
     if req.message_type() != MessageType::Query {
         return None;
     }
     Stats::inc(&ctx.stats.dns_queries);
-    let resp = answer(ctx, src, &req).await;
+    let resp = answer(ctx, who, &req).await;
     finish(&req, resp, udp)
 }
 
-async fn answer(ctx: &Ctx, src: IpAddr, req: &Message) -> Message {
+async fn answer(ctx: &Ctx, who: Who<'_>, req: &Message) -> Message {
     if req.op_code() != OpCode::Query {
         return reply(req, ResponseCode::NotImp);
     }
@@ -105,7 +117,11 @@ async fn answer(ctx: &Ctx, src: IpAddr, req: &Message) -> Message {
     };
 
     let state = ctx.state.get();
-    let Some(client) = state.client_by_ip(src) else {
+    let client = match who {
+        Who::Ip(ip) => state.client_by_ip(ip),
+        Who::Token(t) => state.client_by_token(t),
+    };
+    let Some(client) = client else {
         Stats::inc(&ctx.stats.dns_refused);
         return reply(req, ResponseCode::Refused);
     };

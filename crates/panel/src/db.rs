@@ -58,6 +58,98 @@ pub async fn node_defaults(db: &PgPool) -> anyhow::Result<NodeDefaults> {
     Ok(get_setting(db, "node_defaults").await?.unwrap_or_default())
 }
 
+/// What the public subscription page shows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SubscriptionSettings {
+    /// Shown at the top of the page and in the browser tab.
+    pub title: String,
+    /// Where users go for help (a website, chat link or email).
+    pub support_url: Option<String>,
+    /// A short notice shown above the usage, empty for none.
+    pub announcement: String,
+    /// Lets a user register the network they open the page from.
+    pub allow_self_ip: bool,
+    /// Built-in setup guides to hide, by key (`playstation`, `windows`, ...).
+    pub hidden_guides: Vec<String>,
+    /// Guides of your own, shown after the built-in ones.
+    pub extra_guides: Vec<Guide>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Guide {
+    pub title: String,
+    pub steps: Vec<String>,
+}
+
+impl Default for SubscriptionSettings {
+    fn default() -> Self {
+        Self {
+            title: "SmartDNS".into(),
+            support_url: None,
+            announcement: String::new(),
+            allow_self_ip: true,
+            hidden_guides: Vec::new(),
+            extra_guides: Vec::new(),
+        }
+    }
+}
+
+/// Housekeeping the sync engine runs on its own.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CleanupSettings {
+    /// Delete users this many days after they expire (users with their own
+    /// auto-delete setting use that instead). `None`: keep them.
+    pub delete_expired_after_days: Option<i32>,
+    /// Also delete users that ran out of data.
+    pub include_limited: bool,
+    /// Keep daily usage rows this long. `None`: forever.
+    pub usage_retention_days: Option<i32>,
+    /// Keep per-minute node statistics this long.
+    pub node_stats_retention_days: i32,
+}
+
+impl Default for CleanupSettings {
+    fn default() -> Self {
+        Self {
+            delete_expired_after_days: None,
+            include_limited: false,
+            usage_retention_days: None,
+            node_stats_retention_days: 30,
+        }
+    }
+}
+
+/// When a node counts as down or back up.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HealthSettings {
+    /// Failed checks in a row before a node is marked down.
+    pub fail_threshold: i32,
+    /// Good checks in a row before a down node is marked connected again.
+    pub recover_threshold: i32,
+    /// A node answering slower than this is shown as slow.
+    pub slow_ms: i32,
+}
+
+impl Default for HealthSettings {
+    fn default() -> Self {
+        Self {
+            fail_threshold: 2,
+            recover_threshold: 1,
+            slow_ms: 800,
+        }
+    }
+}
+
+pub async fn setting_or_default<T: DeserializeOwned + Default>(
+    db: &PgPool,
+    key: &str,
+) -> anyhow::Result<T> {
+    Ok(get_setting(db, key).await?.unwrap_or_default())
+}
+
 /// The JWT signing secret, created on first start.
 pub async fn jwt_secret(db: &PgPool) -> anyhow::Result<Vec<u8>> {
     if let Some(s) = get_setting::<String>(db, "jwt_secret").await? {

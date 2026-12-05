@@ -67,13 +67,26 @@ pub async fn serve(ctx: Arc<Ctx>, addr: SocketAddr, kind: Kind) -> anyhow::Resul
 }
 
 async fn handle(
-    ctx: &Ctx,
+    ctx: &Arc<Ctx>,
     mut client: TcpStream,
     src: IpAddr,
     port: u16,
     kind: Kind,
 ) -> anyhow::Result<()> {
     let _ = client.set_nodelay(true);
+    // With DNS over HTTPS on, the server name decides first: our own DNS
+    // hostname is served here, whoever asks (devices prove who they are with
+    // their token).
+    let mut head = Vec::with_capacity(2048);
+    let mut early_host = None;
+    if matches!(kind, Kind::Tls) && ctx.dns_tls.is_some() && ctx.state.get().config.dns_domain.is_some() {
+        let host = timeout(HELLO_TIMEOUT, read_host(&mut client, &mut head, kind)).await??;
+        if crate::doh::is_doh_name(ctx, &host) {
+            Stats::inc(&ctx.stats.relay_total);
+            return crate::doh::serve_https(ctx.clone(), client, head, src, host).await;
+        }
+        early_host = Some(host);
+    }
     // Who is it? Refuse before reading anything from strangers.
     let (user, upstreams, public_ips) = {
         let state = ctx.state.get();
@@ -90,8 +103,10 @@ async fn handle(
         (c.user, state.config.upstreams.clone(), publics)
     };
 
-    let mut head = Vec::with_capacity(2048);
-    let host = timeout(HELLO_TIMEOUT, read_host(&mut client, &mut head, kind)).await??;
+    let host = match early_host {
+        Some(h) => h,
+        None => timeout(HELLO_TIMEOUT, read_host(&mut client, &mut head, kind)).await??,
+    };
     let host = normalize_domain(&host);
 
     // Only names this client's profile actually routes through the relay.

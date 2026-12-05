@@ -9,6 +9,9 @@ pub enum ApiError {
     NotFound,
     #[error("not authenticated")]
     Unauthorized,
+    /// Password was right; a two-factor code is missing or wrong.
+    #[error("{0}")]
+    TotpRequired(&'static str),
     #[error("you are not allowed to do this")]
     Forbidden,
     #[error("{0}")]
@@ -50,6 +53,7 @@ impl IntoResponse for ApiError {
         let status = match &self {
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::TotpRequired(_) => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Conflict(_) => StatusCode::CONFLICT,

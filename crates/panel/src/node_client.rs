@@ -126,6 +126,19 @@ impl NodeClient {
             .await?)
     }
 
+    pub async fn logs(&self, after: u64) -> anyhow::Result<Vec<smartdns_shared::LogLine>> {
+        Ok(self
+            .http
+            .get(format!("{}/v1/logs?after={after}", self.base))
+            .bearer_auth(&self.secret)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
     pub async fn push_config(&self, cfg: &NodeConfig) -> anyhow::Result<ConfigApplied> {
         Ok(self
             .http

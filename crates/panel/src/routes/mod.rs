@@ -1,12 +1,16 @@
 mod admins;
+mod api_keys;
 mod catalog;
 mod nodes;
-mod sub;
+mod roles;
+mod settings;
+pub mod sub;
 mod system;
+mod templates;
 mod users;
 
 use axum::Router;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use serde::{Deserialize, Deserializer};
 
 use crate::AppState;
@@ -16,6 +20,11 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/admin/token", post(admins::login))
         .route("/api/admin", get(admins::me))
+        .route("/api/admin/password", post(admins::change_password))
+        .route("/api/admin/totp/setup", post(admins::totp_setup))
+        .route("/api/admin/totp/enable", post(admins::totp_enable))
+        .route("/api/admin/totp/disable", post(admins::totp_disable))
+        .route("/api/setup", get(admins::setup_status).post(admins::setup))
         .route("/api/admins", get(admins::list).post(admins::create))
         .route(
             "/api/admins/{id}",
@@ -23,7 +32,21 @@ pub fn router() -> Router<AppState> {
                 .put(admins::modify)
                 .delete(admins::remove),
         )
+        .route("/api/admins/{id}/users", post(admins::users_action))
+        .route("/api/admins/{id}/reset", post(admins::reset_usage))
+        .route("/api/roles", get(roles::list).post(roles::create))
+        .route("/api/roles/permissions", get(roles::catalog))
+        .route("/api/roles/{id}", put(roles::modify).delete(roles::remove))
+        .route("/api/api_keys", get(api_keys::list).post(api_keys::create))
+        .route("/api/api_keys/{id}", delete(api_keys::revoke))
+        .route("/api/templates", get(templates::list).post(templates::create))
+        .route(
+            "/api/templates/{id}",
+            put(templates::modify).delete(templates::remove),
+        )
         .route("/api/users", get(users::list).post(users::create))
+        .route("/api/users/bulk", post(users::bulk))
+        .route("/api/users/bulk_create", post(users::bulk_create))
         .route(
             "/api/users/{id}",
             get(users::get_one).put(users::modify).delete(users::remove),
@@ -32,11 +55,20 @@ pub fn router() -> Router<AppState> {
         .route("/api/users/{id}/revoke_sub", post(users::revoke_sub))
         .route("/api/users/{id}/ips", post(users::add_ip))
         .route("/api/users/{id}/ips/{ip}", delete(users::remove_ip))
+        .route("/api/users/{id}/devices", post(users::add_device))
+        .route("/api/users/{id}/devices/{device}", delete(users::remove_device))
+        .route("/api/users/{id}/owner", put(users::set_owner))
+        .route("/api/users/{id}/usage", get(users::usage))
         .route("/api/nodes", get(nodes::list).post(nodes::create))
+        .route("/api/nodes/brief", get(nodes::brief))
         .route(
             "/api/nodes/{id}",
             get(nodes::get_one).put(nodes::modify).delete(nodes::remove),
         )
+        .route("/api/nodes/{id}/reconnect", post(nodes::reconnect))
+        .route("/api/nodes/{id}/reset", post(nodes::reset_usage))
+        .route("/api/nodes/{id}/logs", get(nodes::logs))
+        .route("/api/nodes/{id}/history", get(nodes::history))
         .route(
             "/api/services",
             get(catalog::list_services).post(catalog::create_service),
@@ -59,10 +91,33 @@ pub fn router() -> Router<AppState> {
             "/api/settings/node",
             get(catalog::get_node_settings).put(catalog::put_node_settings),
         )
+        .route(
+            "/api/settings/subscription",
+            get(settings::get_subscription).put(settings::put_subscription),
+        )
+        .route(
+            "/api/settings/cleanup",
+            get(settings::get_cleanup).put(settings::put_cleanup),
+        )
+        .route(
+            "/api/settings/health",
+            get(settings::get_health).put(settings::put_health),
+        )
         .route("/api/system", get(system::stats))
-        .route("/sub/{token}", get(sub::portal))
-        .route("/sub/{token}/ip", post(sub::bind_ip))
-        .route("/sub/{token}/ip/{ip}", delete(sub::unbind_ip))
+        .route("/api/system/statistics", get(system::statistics))
+        .route("/api/system/resources", get(system::resources))
+        .route("/api/system/usage", get(system::usage_series))
+        .route("/api/system/alerts", get(system::alerts))
+        .route("/api/portal/{token}", get(sub::portal))
+        .route("/api/portal/{token}/ip", post(sub::bind_ip))
+        .route("/api/portal/{token}/ip/{ip}", delete(sub::unbind_ip))
+        .route("/api/portal/{token}/devices", post(sub::add_device))
+        .route(
+            "/api/portal/{token}/devices/{device}",
+            delete(sub::remove_device),
+        )
+        .route("/api/client/{token}", get(sub::client))
+        .route("/api/client/{token}/devices", post(sub::client_add_device))
 }
 
 /// For PATCH-like updates: absent → `None`, `null` → `Some(None)`, value → `Some(Some(v))`.

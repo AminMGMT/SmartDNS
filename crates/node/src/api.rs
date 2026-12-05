@@ -102,6 +102,7 @@ pub async fn serve(ctx: Arc<Ctx>, addr: SocketAddr, id: &Identity) -> anyhow::Re
         .route("/v1/status", get(status))
         .route("/v1/config", put(apply_config))
         .route("/v1/usage", get(usage))
+        .route("/v1/logs", get(logs))
         .layer(middleware::from_fn(move |req, next| {
             auth(secret.clone(), req, next)
         }))
@@ -145,6 +146,7 @@ async fn status(State(ctx): State<Arc<Ctx>>) -> Json<NodeStatus> {
         cache_hits: s.cache_hits.load(Ordering::Relaxed),
         relay_active: s.relay_active.load(Ordering::Relaxed),
         relay_total: s.relay_total.load(Ordering::Relaxed),
+        system: smartdns_shared::sys::read(),
     })
 }
 
@@ -160,6 +162,19 @@ async fn apply_config(
     Ok(Json(ConfigApplied {
         config_version: version,
     }))
+}
+
+#[derive(serde::Deserialize)]
+struct LogsQuery {
+    #[serde(default)]
+    after: u64,
+}
+
+async fn logs(
+    State(ctx): State<Arc<Ctx>>,
+    axum::extract::Query(q): axum::extract::Query<LogsQuery>,
+) -> Json<Vec<smartdns_shared::LogLine>> {
+    Json(ctx.logs.after(q.after))
 }
 
 async fn usage(State(ctx): State<Arc<Ctx>>) -> Json<UsageReport> {

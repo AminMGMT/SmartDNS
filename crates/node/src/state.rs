@@ -71,7 +71,6 @@ impl Compiled {
         self.anonymous()
     }
 
-    #[allow(dead_code)] // used by DoH/DoT token identity (phase 2)
     pub fn client_by_token(&self, token: &str) -> Option<Client<'_>> {
         self.by_token.get(token).map(|&(user, profile)| Client {
             user: Some(user),

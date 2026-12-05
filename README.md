@@ -12,8 +12,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and the roadmap.
 Phase 1 (core) works end to end: plain DNS over UDP/TCP, proxy/block/rewrite
 rules, caching, the SNI/HTTP relay, IP identity, usage accounting, the panel API
 (admins/resellers, users, nodes, services, profiles), the sync engine and the
-subscription portal (JSON). Not yet: DoH/DoT/DoQ, the web dashboard, multi-hop
-exits, notifications.
+subscription portal, and the web dashboard served by the panel. Not yet:
+DoH/DoT/DoQ, multi-hop exits, notifications.
 
 ## Install
 
@@ -63,20 +63,21 @@ curl -s $P/api/users -H "$H" -H 'content-type: application/json' -d '{
   "device_limit": 3, "expire_at": "2027-01-31T00:00:00Z" }'
 ```
 
-The user opens `subscription_url` (`/sub/<token>`) to see their status and the
-servers' DNS addresses, and `POST /sub/<token>/ip` registers the address they
-are calling from (at the device limit the oldest address is replaced).
+The user opens `subscription_url` (`/sub/<token>`), a page that shows their
+usage, the servers' DNS addresses and setup steps per device. Its button calls
+`POST /api/portal/<token>/ip`, which registers the address they are calling from
+(at the device limit the oldest address is replaced).
 
 | Area | Endpoints |
 | --- | --- |
-| Auth | `POST /api/admin/token`, `GET /api/admin` |
+| Auth | `POST /api/admin/token`, `GET /api/admin`, `POST /api/admin/password` |
 | Admins (sudo) | `GET/POST /api/admins`, `GET/PUT/DELETE /api/admins/{id}` |
 | Users | `GET/POST /api/users`, `GET/PUT/DELETE /api/users/{id}`, `POST /api/users/{id}/reset`, `POST /api/users/{id}/revoke_sub`, `POST /api/users/{id}/ips`, `DELETE /api/users/{id}/ips/{ip}` |
 | Nodes (sudo) | `GET/POST /api/nodes`, `GET/PUT/DELETE /api/nodes/{id}` |
 | Catalog | `GET/POST /api/services`, `PUT/DELETE /api/services/{id}`, `GET/POST /api/profiles`, `GET/PUT/DELETE /api/profiles/{id}` |
 | Settings (sudo) | `GET/PUT /api/settings/node` (upstreams, block mode, public mode, default profile) |
-| Stats | `GET /api/system` |
-| Portal | `GET /sub/{token}`, `POST /sub/{token}/ip`, `DELETE /sub/{token}/ip/{ip}` |
+| Stats | `GET /api/system`, `GET /api/system/usage?days=30`, `GET /api/system/alerts` |
+| Portal | `GET /api/portal/{token}`, `POST /api/portal/{token}/ip`, `DELETE /api/portal/{token}/ip/{ip}` |
 
 ## Development
 
@@ -85,4 +86,12 @@ cargo test
 # a node with a static config, no panel:
 cargo run -p smartdns-node -- --data-dir ./data --static-config node.json \
   --dns-listen 127.0.0.1:15353 --tls-listen 127.0.0.1:8443 --http-listen 127.0.0.1:8080
+```
+
+The web UI lives in `web/` (Vite, React, Tailwind). With the panel running on
+port 8000:
+
+```bash
+cd web && npm install && npm run dev     # http://localhost:5173, /api proxied to :8000
+npm run build                            # web/dist, served by the panel with PANEL_WEB_DIR=web/dist
 ```

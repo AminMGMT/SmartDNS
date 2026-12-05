@@ -4,6 +4,8 @@
 mod api;
 mod cache;
 mod dns;
+mod doh;
+mod logs;
 mod matcher;
 mod relay;
 mod state;
@@ -64,6 +66,10 @@ struct RunArgs {
     cache_size: usize,
     #[arg(long, env = "SMARTDNS_MAX_RELAYS", default_value_t = 4096)]
     max_relays: usize,
+    /// DNS over TLS. Needs dns.crt and dns.key in the data dir (a certificate
+    /// for the node's DNS hostname and its wildcard, e.g. *.dns.example.com).
+    #[arg(long, env = "SMARTDNS_DOT_LISTEN", default_value = "0.0.0.0:853")]
+    dot_listen: SocketAddr,
 }
 
 #[derive(Subcommand)]
@@ -80,14 +86,22 @@ pub struct Ctx {
     pub stats: Stats,
     pub usage: Usage,
     pub relay_slots: Arc<Semaphore>,
+    pub logs: logs::LogRing,
+    /// TLS for DNS over HTTPS/TLS, when the operator supplied a certificate.
+    pub dns_tls: Option<Arc<rustls::ServerConfig>>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let log_ring = logs::LogRing::default();
+    tracing_subscriber::registry()
+        .with(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        .with(tracing_subscriber::fmt::layer())
+        .with(log_ring.clone())
         .init();
     // ring is enough for the panel↔node API; it keeps the musl build free of cmake.
     #[allow(deprecated)]
@@ -118,6 +132,8 @@ async fn main() -> anyhow::Result<()> {
         stats: Stats::default(),
         usage: Usage::new(),
         relay_slots: Arc::new(Semaphore::new(a.max_relays)),
+        logs: log_ring,
+        dns_tls: doh::load_tls(&cli.data_dir)?,
     });
 
     let mut tasks = tokio::task::JoinSet::new();
@@ -125,6 +141,9 @@ async fn main() -> anyhow::Result<()> {
     tasks.spawn(dns::serve_tcp(ctx.clone(), a.dns_listen));
     tasks.spawn(relay::serve(ctx.clone(), a.tls_listen, relay::Kind::Tls));
     tasks.spawn(relay::serve(ctx.clone(), a.http_listen, relay::Kind::Http));
+    if ctx.dns_tls.is_some() {
+        tasks.spawn(doh::serve_dot(ctx.clone(), a.dot_listen));
+    }
     if a.static_config.is_none() {
         let c = ctx.clone();
         tasks.spawn(async move { api::serve(c, a.api_listen, &identity).await });

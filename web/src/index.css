@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0b0d12;
+  --color-panel: #12151c;
+  --color-panel-2: #181c25;
+  --color-panel-3: #1f2430;
+  --color-line: #232836;
+  --color-line-2: #2e3445;
+  --color-haze: #5c6478;
+  --color-fog: #8a93a6;
+  --color-paper: #e9ecf2;
+
+  /* Route colours: used for meaning everywhere, never as decoration. */
+  --color-proxy: #c6f24e;
+  --color-direct: #3fd8c8;
+  --color-block: #ff6b5b;
+  --color-violet: #8b7cff;
+  --color-amber: #f5b83d;
+
+  --font-display: "Unbounded Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ink);
+  }
+  body {
+    @apply bg-ink font-sans text-paper antialiased;
+    font-feature-settings: "ss01", "cv11";
+    min-height: 100dvh;
+    background-image:
+      radial-gradient(60rem 40rem at -10% -20%, rgb(139 124 255 / 0.13), transparent 60%),
+      radial-gradient(50rem 30rem at 110% 0%, rgb(63 216 200 / 0.06), transparent 60%);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: rgb(198 242 78 / 0.3);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-proxy);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  input, select, textarea, button { font: inherit; }
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-line-2) transparent; }
+}
+
+@layer components {
+  /* Card surface: graphite with a faint top highlight, like light catching an edge. */
+  .card {
+    @apply relative rounded-[20px] border border-line bg-panel;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%);
+  }
+  .label {
+    @apply font-mono text-[10.5px] font-medium uppercase tracking-[0.13em] text-fog;
+  }
+  .num {
+    @apply font-display tabular-nums tracking-tight;
+  }
+  .field {
+    @apply h-10 w-full rounded-xl border border-line bg-panel-2 px-3.5 text-[14px] text-paper
+      placeholder:text-haze outline-none transition
+      hover:border-line-2 focus:border-proxy/60 focus:bg-panel-3;
+  }
+  textarea.field { @apply h-auto py-2.5 leading-relaxed; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------- light theme and accents ----------
+   The light theme swaps surfaces and text; ink stays the colour of text on
+   accent fills, so it turns light as the accents turn deeper. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #f3f4f7;
+  --color-panel: #ffffff;
+  --color-panel-2: #f6f7fa;
+  --color-panel-3: #eceef3;
+  --color-line: #e3e6ed;
+  --color-line-2: #d2d7e1;
+  --color-haze: #8a91a3;
+  --color-fog: #5b6375;
+  --color-paper: #141821;
+  --color-proxy: #4d7c0f;
+  --color-direct: #0f8a80;
+  --color-block: #d43d2e;
+  --color-violet: #5b4bd6;
+  --color-amber: #a86300;
+}
+:root[data-theme="light"] body {
+  background-image:
+    radial-gradient(60rem 40rem at -10% -20%, rgb(91 75 214 / 0.07), transparent 60%),
+    radial-gradient(50rem 30rem at 110% 0%, rgb(15 138 128 / 0.05), transparent 60%);
+}
+:root[data-theme="light"] .card {
+  background-image: none;
+  box-shadow: 0 1px 2px rgb(20 24 33 / 0.04), 0 8px 24px -12px rgb(20 24 33 / 0.08);
+}
+:root[data-accent="sky"] { --color-proxy: #6cb6ff; }
+:root[data-accent="orchid"] { --color-proxy: #e58cf5; }
+:root[data-theme="light"][data-accent="sky"] { --color-proxy: #1d64c4; }
+:root[data-theme="light"][data-accent="orchid"] { --color-proxy: #9b1fa8; }
